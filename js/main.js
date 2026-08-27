@@ -1,162 +1,96 @@
-(() => {
-  const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+gsap.registerPlugin(ScrollTrigger);
 
-  // Header scroll state
-  const header = document.querySelector(".site-header");
-  const onScroll = () => header.classList.toggle("is-scrolled", window.scrollY > 12);
-  onScroll();
-  window.addEventListener("scroll", onScroll, { passive: true });
+const EASE = "power3.out";
+const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // Mobile nav
-  const toggle = document.querySelector(".nav-toggle");
-  const navLinks = document.querySelector(".nav-links");
-  toggle.addEventListener("click", () => {
-    const isOpen = navLinks.classList.toggle("is-open");
-    toggle.classList.toggle("is-active", isOpen);
-    toggle.setAttribute("aria-expanded", String(isOpen));
-  });
-  navLinks.querySelectorAll("a").forEach((link) =>
-    link.addEventListener("click", () => {
-      navLinks.classList.remove("is-open");
-      toggle.classList.remove("is-active");
-      toggle.setAttribute("aria-expanded", "false");
-    })
+// Header scroll state
+const header = document.querySelector(".site-header");
+const onScroll = () => header.classList.toggle("is-scrolled", window.scrollY > 12);
+onScroll();
+window.addEventListener("scroll", onScroll, { passive: true });
+
+// Mobile nav
+const toggle = document.querySelector(".nav-toggle");
+const navLinks = document.querySelector(".nav-links");
+toggle.addEventListener("click", () => {
+  const isOpen = navLinks.classList.toggle("is-open");
+  toggle.classList.toggle("is-active", isOpen);
+  toggle.setAttribute("aria-expanded", String(isOpen));
+});
+navLinks.querySelectorAll("a").forEach((link) =>
+  link.addEventListener("click", () => {
+    navLinks.classList.remove("is-open");
+    toggle.classList.remove("is-active");
+    toggle.setAttribute("aria-expanded", "false");
+  })
+);
+
+// Hero entrance — one choreographed sequence, not simultaneous fades.
+// Scoped to .hero-copy/.hero-visual specifically: the CTA band reuses the
+// .hero-actions class for its own button row, so an unscoped ".hero-actions .btn"
+// selector would also catch (and permanently hide) those buttons.
+const heroTl = gsap.timeline({ defaults: { ease: EASE, duration: reduced ? 0.01 : 0.8 } });
+heroTl
+  .from(".hero-copy .eyebrow", { opacity: 0, y: 14 })
+  .from(".hero-copy h1", { opacity: 0, y: 24 }, "-=0.55")
+  .from(".hero-copy p", { opacity: 0, y: 18 }, "-=0.55")
+  .from(".hero-copy .hero-actions .btn", { opacity: 0, y: 16, stagger: 0.08 }, "-=0.5")
+  .from(".hero-trust li", { opacity: 0, x: -10, stagger: 0.06 }, "-=0.45")
+  .from(".hero-visual", { opacity: 0, scale: 0.92 }, "-=0.7");
+
+// Scroll reveals for grouped siblings — staggered, not a flat "everything appears" moment.
+// .reveal is opacity:0 in CSS (so content stays hidden if JS fails to load), so we
+// animate with fromTo: gsap.from would read that 0 as the already-settled "end" state.
+gsap.utils.toArray("[data-reveal-group]").forEach((group) => {
+  const items = group.querySelectorAll(".reveal");
+  gsap.fromTo(
+    items,
+    { opacity: 0, y: 22 },
+    {
+      opacity: 1,
+      y: 0,
+      duration: reduced ? 0.01 : 0.7,
+      ease: EASE,
+      stagger: reduced ? 0 : 0.08,
+      scrollTrigger: { trigger: group, start: "top 82%" },
+    }
   );
+});
 
-  // Scroll reveal
-  const revealEls = document.querySelectorAll(".reveal");
-  if (prefersReducedMotion) {
-    revealEls.forEach((el) => el.classList.add("is-visible"));
-  } else {
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-visible");
-            io.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.15 }
-    );
-    revealEls.forEach((el) => io.observe(el));
-  }
+// Section heads and standalone reveals (no stagger needed)
+const standalone = gsap.utils.toArray(".reveal").filter((el) => !el.closest("[data-reveal-group]"));
+standalone.forEach((el) => {
+  gsap.fromTo(
+    el,
+    { opacity: 0, y: 22 },
+    {
+      opacity: 1,
+      y: 0,
+      duration: reduced ? 0.01 : 0.7,
+      ease: EASE,
+      scrollTrigger: { trigger: el, start: "top 85%" },
+    }
+  );
+});
 
-  // Hero build panel: typing code -> render preview -> performance gauge
-  const codeEl = document.querySelector("[data-typecode]");
-  const previewEl = document.querySelector("[data-preview]");
-  const gauge = document.querySelector("[data-gauge]");
-  const gaugeNum = document.querySelector("[data-gauge-num]");
+// Process rail: connecting line draws in as the steps enter view
+const line = document.querySelector(".process-rail__line");
+if (line) {
+  gsap.to(line, {
+    scaleX: 1,
+    duration: reduced ? 0.01 : 1,
+    ease: EASE,
+    scrollTrigger: { trigger: ".process-rail", start: "top 75%" },
+  });
+}
 
-  if (codeEl && previewEl && gauge && gaugeNum) {
-    const lines = [
-      { tag: "section", attr: "class", val: "hero" },
-      { tag: "h1", attr: null, val: "Acelere seu negócio" },
-      { tag: "Button", attr: "cta", val: "Falar agora" },
-    ];
-
-    const CIRC = 194;
-    gauge.style.strokeDashoffset = String(CIRC);
-
-    const renderLineHTML = (line) => {
-      if (!line.attr) {
-        return `<span class="tok-tag">&lt;${line.tag}&gt;</span>${line.val}<span class="tok-tag">&lt;/${line.tag}&gt;</span>`;
-      }
-      return `<span class="tok-tag">&lt;${line.tag} <span class="tok-attr">${line.attr}</span>=<span class="tok-str">"${line.val}"</span>&gt;</span>`;
-    };
-
-    const typeLine = (line) =>
-      new Promise((resolve) => {
-        const full = renderLineHTML(line);
-        // type as plain text length, then swap to markup for the highlight colors
-        const plainLength = line.attr
-          ? `<${line.tag} ${line.attr}="${line.val}">`.length
-          : `<${line.tag}>${line.val}</${line.tag}>`.length;
-
-        let i = 0;
-        const speed = prefersReducedMotion ? 0 : 14;
-        const step = () => {
-          i++;
-          const raw = line.attr
-            ? `<${line.tag} ${line.attr}="${line.val}">`
-            : `<${line.tag}>${line.val}</${line.tag}>`;
-          const partial = raw.slice(0, i).replace(/</g, "&lt;").replace(/>/g, "&gt;");
-          const rowsHTML = codeEl.dataset.done + partial + '<span class="caret"></span>';
-          codeEl.innerHTML = rowsHTML;
-          if (i < plainLength && speed > 0) {
-            setTimeout(step, speed);
-          } else {
-            codeEl.dataset.done += full + "\n";
-            codeEl.innerHTML = codeEl.dataset.done + '<span class="caret"></span>';
-            resolve();
-          }
-        };
-        if (speed === 0) {
-          codeEl.dataset.done += full + "\n";
-          codeEl.innerHTML = codeEl.dataset.done + '<span class="caret"></span>';
-          resolve();
-        } else {
-          step();
-        }
-      });
-
-    const revealPreview = (delay) =>
-      new Promise((resolve) => {
-        setTimeout(() => {
-          previewEl.classList.add("is-visible");
-          resolve();
-        }, delay);
-      });
-
-    const animateGauge = (target, duration) =>
-      new Promise((resolve) => {
-        const offset = CIRC - (CIRC * target) / 100;
-        requestAnimationFrame(() => {
-          gauge.style.transition = `stroke-dashoffset ${duration}ms var(--ease)`;
-          gauge.style.strokeDashoffset = String(offset);
-        });
-        const start = performance.now();
-        const tick = (now) => {
-          const p = Math.min(1, (now - start) / duration);
-          gaugeNum.textContent = String(Math.round(p * target));
-          if (p < 1) requestAnimationFrame(tick);
-          else resolve();
-        };
-        requestAnimationFrame(tick);
-      });
-
-    const runSequence = async () => {
-      codeEl.dataset.done = "";
-      codeEl.innerHTML = '<span class="caret"></span>';
-      previewEl.classList.remove("is-visible");
-      gaugeNum.textContent = "0";
-      gauge.style.transition = "none";
-      gauge.style.strokeDashoffset = String(CIRC);
-
-      for (const line of lines) {
-        await typeLine(line);
-        await new Promise((r) => setTimeout(r, prefersReducedMotion ? 0 : 120));
-      }
-      await revealPreview(prefersReducedMotion ? 0 : 250);
-      await animateGauge(98, prefersReducedMotion ? 0 : 1400);
-    };
-
-    const heroPanel = document.querySelector(".build-panel");
-    const ranOnce = { current: false };
-    const panelObserver = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting && !ranOnce.current) {
-            ranOnce.current = true;
-            runSequence();
-            if (!prefersReducedMotion) {
-              setInterval(runSequence, 9000);
-            }
-          }
-        });
-      },
-      { threshold: 0.4 }
-    );
-    if (heroPanel) panelObserver.observe(heroPanel);
-  }
-})();
+// Hero visual recedes slightly as the page scrolls past it — depth, not decoration
+if (!reduced) {
+  gsap.to(".hero-visual", {
+    opacity: 0.25,
+    scale: 0.92,
+    y: -30,
+    ease: "none",
+    scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true },
+  });
+}
